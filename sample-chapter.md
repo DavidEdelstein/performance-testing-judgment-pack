@@ -10,9 +10,9 @@ Your test finished. k6 printed a wall of numbers, some of them green. The natura
 
 The single most useful habit in this chapter is an ordering rule: **read the checks line before you read `http_req_failed`.**
 
-The obvious order is the wrong one. Most people look at `http_req_failed` first because it sounds like the failure metric. It is not. `http_req_failed` is a connectivity signal. It tells you whether requests got a response at the network and HTTP level. A server that answers every request with 401 Unauthorized, or 404, or a redirect you did not expect, still reports `http_req_failed: 0.00%`. The server responded. The response was wrong. `http_req_failed` does not care.
+The obvious order is the wrong one. Most people look at `http_req_failed` first because it sounds like the failure metric. It is not. By default, k6 counts a request as failed when its status lands outside 200–399, or when no response arrives at all — and that definition has holes in it. A server that answers every request with a 200 carrying the wrong body still reports `http_req_failed: 0.00%`: the status was expected, so as far as the metric is concerned, nothing failed. So does a script that has been configured, with `setResponseCallback`, to treat error statuses as expected — a common setup when a test deliberately exercises login failures and other negative paths. The application can return the wrong status for request after request, and the metric never moves. The server responded. The response was wrong. `http_req_failed` does not care.
 
-Checks care. Checks are the assertions your script wrote: was the status 200, did the body contain the field, did the session token come back. Checks are the only part of the summary that says whether the service did what it was supposed to do. `http_req_failed` tells you the pipe worked. Checks tell you the truth about the application.
+Checks care. Checks are the assertions your script wrote: was the status 200, did the body contain the field, did the session token come back. Checks are the only part of the summary that says whether the service did what it was supposed to do. `http_req_failed` tells you requests completed with statuses the script expected. Checks tell you the truth about the application.
 
 So the reading order is:
 
@@ -37,7 +37,7 @@ What people conclude: "No failures. Half the checks passed. Partial pass — som
 
 What is actually happening: the server responded to every single request, and roughly half of those responses were not what the script expected. Wrong status code. Wrong body. Auth error. Redirect. The infrastructure is fine. The application is not. There is no partial credit here, because the half that failed did not fail slowly or partially — it failed completely, on every other request, for the whole run.
 
-The usual causes are mundane: a token that is missing, expired, or wrong (401/403); a wrong endpoint path or the wrong environment (404); a redirect not followed (301/302); or a 200 with the wrong content in the body. None of these show up in `http_req_failed`. All of them show up in checks. If you read `http_req_failed` first and stopped there, you reported a healthy run of a broken service.
+The usual causes are mundane: a 200 with the wrong content in the body; an API that buries its errors inside a success response; a redirect somewhere the script did not expect to go (301/302 sit inside the default expected range, so they never move the metric); or — in a script configured to expect them — a token that is missing, expired, or wrong (401/403), or a wrong endpoint path or the wrong environment (404). None of these show up in `http_req_failed`. All of them show up in checks. If you read `http_req_failed` first and stopped there, you reported a healthy run of a broken service.
 
 Diagnosis move: when checks fail and `http_req_failed` is 0%, log `res.status` and `res.body` temporarily, and look at the `{ expected_response:false }` latency line separately so the failing population does not contaminate the latency of the requests that worked.
 
